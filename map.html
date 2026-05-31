@@ -7,13 +7,11 @@
   <title>Peta Persebaran Banjir</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"></script>
 </head>
-<body>
+<body class="map-page">
   <div id="navbar-root"></div>
 
   <div id="map"></div>
@@ -111,39 +109,110 @@
     </button>
   </div>
 
-  <div id="popup" class="ol-popup">
-    <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+<div id="popup" class="ol-popup-shell">
+  <div class="ol-popup-card">
+    <button id="popup-closer" class="ol-popup-closer" type="button" aria-label="Tutup popup">
+      <i class="ri-close-line"></i>
+    </button>
     <div id="popup-content"></div>
   </div>
+</div>
 
   <script type="module" src="./main.js"></script>
-  <script src="components/Navbar.js"></script>
-  
+  <script type="module" src="/components/Navbar.js"></script>
   <script>
-    // Logic Toggle Mobile Menu
+  (() => {
     const mobileBtn = document.getElementById('mobileMenuBtn');
     const sidebar = document.getElementById('sidebarPanel');
     const overlay = document.getElementById('mobileOverlay');
     const closeBtn = document.getElementById('closeMobileMenu');
-
-    function toggleMenu() {
-        sidebar.classList.toggle('active');
-        overlay.classList.toggle('active');
-    }
-
-    mobileBtn.addEventListener('click', toggleMenu);
-    closeBtn.addEventListener('click', toggleMenu);
-    overlay.addEventListener('click', toggleMenu);
-
-    // Logic Basemap Radio Button ke Select lama (Bridge)
     const radios = document.querySelectorAll('input[name="basemap"]');
     const select = document.getElementById('basemapSelect');
-    radios.forEach(radio => {
-        radio.addEventListener('change', (e) => {
-            select.value = e.target.value;
-            select.dispatchEvent(new Event('change'));
-        });
+
+    function isPanelOpen() {
+      return sidebar && sidebar.classList.contains('active');
+    }
+
+    function syncMapSize() {
+      setTimeout(() => {
+        if (window.floodMap && typeof window.floodMap.updateSize === 'function') {
+          window.floodMap.updateSize();
+        }
+      }, 120);
+    }
+
+    function openMenu() {
+      if (!sidebar || !overlay) return;
+
+      sidebar.classList.add('active');
+      overlay.classList.add('active');
+      document.body.classList.add('map-panel-open');
+
+      if (mobileBtn) {
+        mobileBtn.setAttribute('aria-expanded', 'true');
+      }
+
+      syncMapSize();
+    }
+
+    function closeMenu() {
+      if (!sidebar || !overlay) return;
+
+      sidebar.classList.remove('active');
+      overlay.classList.remove('active');
+      document.body.classList.remove('map-panel-open');
+
+      if (mobileBtn) {
+        mobileBtn.setAttribute('aria-expanded', 'false');
+      }
+
+      syncMapSize();
+    }
+
+    function toggleMenu() {
+      if (isPanelOpen()) closeMenu();
+      else openMenu();
+    }
+
+    if (mobileBtn) {
+      mobileBtn.setAttribute('aria-label', 'Buka panel layer dan filter');
+      mobileBtn.setAttribute('aria-expanded', 'false');
+      mobileBtn.addEventListener('click', toggleMenu);
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', closeMenu);
+    }
+
+    if (overlay) {
+      overlay.addEventListener('click', closeMenu);
+    }
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeMenu();
     });
-  </script>
+
+    radios.forEach((radio) => {
+      radio.addEventListener('change', (event) => {
+        if (!select) return;
+        select.value = event.target.value;
+        select.dispatchEvent(new Event('change'));
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 900) {
+        closeMenu();
+      }
+
+      syncMapSize();
+    });
+
+    window.addEventListener('orientationchange', () => {
+      closeMenu();
+      syncMapSize();
+    });
+  })();
+</script>
 </body>
 </html>

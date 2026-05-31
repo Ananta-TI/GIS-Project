@@ -77,12 +77,51 @@ const container = document.getElementById('popup');
 const content_element = document.getElementById('popup-content');
 const closer = document.getElementById('popup-closer');
 
+function popupSafe(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function getPopupOffset() {
+  if (window.innerWidth <= 768) return [0, -18];
+  if (window.innerWidth <= 1024) return [0, -20];
+  return [0, -22];
+}
+
+function getPopupMargin() {
+  if (window.innerWidth <= 768) return 18;
+  if (window.innerWidth <= 1024) return 28;
+  return 40;
+}
+
 const overlay = new Overlay({
   element: container,
-  autoPan: { animation: { duration: 250 }, margin: 20 },
   positioning: 'bottom-center',
   stopEvent: true,
-  offset: [0, -10]
+  offset: getPopupOffset(),
+  autoPan: {
+    animation: {
+      duration: 280
+    },
+    margin: getPopupMargin()
+  }
+});
+
+window.addEventListener('resize', () => {
+  overlay.setOffset(getPopupOffset());
+
+  if (overlay.getPosition() && typeof overlay.panIntoView === 'function') {
+    overlay.panIntoView({
+      margin: getPopupMargin(),
+      animation: {
+        duration: 220
+      }
+    });
+  }
 });
 
 const defaultCenter = fromLonLat([101.438309, 0.510440]);
@@ -94,6 +133,20 @@ const map = new Map({
   overlays: [overlay],
   view: new View({ center: defaultCenter, zoom: defaultZoom })
 });
+window.floodMap = map;
+
+window.addEventListener('resize', () => {
+  setTimeout(() => {
+    map.updateSize();
+  }, 120);
+});
+
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    map.updateSize();
+  }, 220);
+});
+
 
 /* --- 4. HIGHLIGHT INTERACTION --- */
 const featureOverlay = new VectorLayer({
@@ -154,73 +207,217 @@ map.on('pointermove', function (evt) {
   displayFeatureInfo(pixel);
 });
 
-map.on('singleclick', function (evt) {
-  let pointFeature = null;
-  let polygonFeature = null;
-  map.forEachFeatureAtPixel(evt.pixel, function (feat) {
-    const type = feat.getGeometry().getType();
-    if (type === 'Point') { pointFeature = feat; return true; }
-    if (type === 'Polygon' || type === 'MultiPolygon') { polygonFeature = feat; }
-  }, { hitTolerance: 10 });
-
-  const feature = pointFeature || polygonFeature;
-  if (!feature) {
-    overlay.setPosition(undefined); closer.blur(); return;
-  }
-
+function getPopupCoordinate(feature, clickedCoordinate) {
   const geometry = feature.getGeometry();
   const type = geometry.getType();
-  let popupCoordinate = (type === 'Point') ? geometry.getCoordinates() : evt.coordinate;
 
-  const props = feature.getProperties();
-  let content = '';
-  const isPekanbaruFeature = props.Nama_Kec !== undefined || props.NAMOBJ !== undefined;
-
-  // Render HTML Popup (Menggunakan Bootstrap classes)
-  if (props.Nama_Pemetaan) {
-    content = `
-      <h3><i class="ri-alarm-warning-fill text-danger"></i> Lokasi Banjir</h3>
-      <div class="mt-2">
-        <p class="mb-1 fw-bold text-white fs-5">${props.Nama_Pemetaan}</p>
-        <div class="d-flex justify-content-between align-items-center mt-2 p-2 rounded" style="background: rgba(255,255,255,0.05)">
-            <span class="text-muted small">Terdampak</span>
-            <span class="badge bg-danger text-white">${props.Jumlah_Korban || '0'} Jiwa</span>
-        </div>
-      </div>`;
-  } else if (props.kecamatan || props.jalan) {
-    content = `
-      <h3><i class="ri-rainy-line text-info"></i> Titik Genangan</h3>
-      <div class="mt-2">
-         <p class="mb-1 fw-bold text-white">Kec. ${props.kecamatan || '-'}</p>
-         <p class="text-secondary small mb-2"><i class="ri-map-pin-line"></i> Jl. ${props.jalan || '-'}</p>
-      </div>`;
-  } else if (isPekanbaruFeature) {
-    content = `
-      <h3><i class="ri-building-2-fill text-warning"></i> Pekanbaru</h3>
-      <div class="mt-2">
-        <p class="mb-1 fw-bold text-white fs-5">${props.Nama_Kec || props.NAMOBJ || '-'}</p>
-        <p class="text-secondary small">Kab: ${props.Nama_Kab || props.WADMKD || '-'}</p>
-      </div>`;
-  } else {
-    content = `
-      <h3><i class="ri-map-2-line"></i> Info Wilayah</h3>
-      <div class="mt-2">
-        <p class="mb-0 text-white">Kec: ${props.KECAMATAN || '-'}</p>
-        <p class="mb-0 text-secondary small">Kab: ${props.KABUPATEN || '-'}</p>
-      </div>`;
+  if (type === 'Point') {
+    return geometry.getCoordinates();
   }
 
-  content_element.innerHTML = content;
-  overlay.setPosition(popupCoordinate);
-  
-  // Animasi pan ke popup
-  map.getView().animate({ center: popupCoordinate, duration: 500, easing: (t) => t * (2 - t) });
+  return clickedCoordinate;
+}
+
+function getBestFeatureAtPixel(pixel) {
+  let bestFeature = null;
+  let bestRank = -1;
+
+  map.forEachFeatureAtPixel(
+    pixel,
+    function (feat) {
+      const type = feat.getGeometry().getType();
+
+      let rank = 0;
+
+      if (type === 'Point') rank = 4;
+      else if (type === 'MultiPoint') rank = 3;
+      else if (type === 'Polygon' || type === 'MultiPolygon') rank = 2;
+      else rank = 1;
+
+      if (rank > bestRank) {
+        bestRank = rank;
+        bestFeature = feat;
+      }
+
+      return rank === 4;
+    },
+    {
+      hitTolerance: window.innerWidth <= 768 ? 14 : 8
+    }
+  );
+
+  return bestFeature;
+}
+
+function buildPopupContent(feature) {
+  const props = feature.getProperties();
+
+  if (props.Nama_Pemetaan) {
+    return `
+      <div class="popup-head">
+        <div class="popup-icon danger">
+          <i class="ri-alarm-warning-fill"></i>
+        </div>
+        <div>
+          <h3 class="popup-title">Lokasi Banjir</h3>
+          <p class="popup-subtitle">${popupSafe(props.Nama_Pemetaan)}</p>
+          <span class="popup-badge">
+            <i class="ri-user-heart-line"></i>
+            ${popupSafe(props.Jumlah_Korban || 0)} jiwa terdampak
+          </span>
+        </div>
+      </div>
+
+      <div class="popup-body">
+        <div class="popup-row">
+          <span class="popup-label">Nama Lokasi</span>
+          <span class="popup-value">${popupSafe(props.Nama_Pemetaan)}</span>
+        </div>
+        <div class="popup-row">
+          <span class="popup-label">Jumlah Korban</span>
+          <span class="popup-value">${popupSafe(props.Jumlah_Korban || 0)} Jiwa</span>
+        </div>
+        <div class="popup-row">
+          <span class="popup-label">Koordinat</span>
+          <span class="popup-value">${popupSafe(props.Y || '-')} , ${popupSafe(props.X || '-')}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (props.kecamatan || props.jalan) {
+    return `
+      <div class="popup-head">
+        <div class="popup-icon info">
+          <i class="ri-rainy-line"></i>
+        </div>
+        <div>
+          <h3 class="popup-title">Titik Genangan</h3>
+          <p class="popup-subtitle">Data titik genangan wilayah Pekanbaru</p>
+          <span class="popup-badge">
+            <i class="ri-map-pin-line"></i>
+            ${popupSafe(props.kecamatan || 'Wilayah tidak diketahui')}
+          </span>
+        </div>
+      </div>
+
+      <div class="popup-body">
+        <div class="popup-row">
+          <span class="popup-label">Kecamatan</span>
+          <span class="popup-value">${popupSafe(props.kecamatan || '-')}</span>
+        </div>
+        <div class="popup-row">
+          <span class="popup-label">Alamat</span>
+          <span class="popup-value">${popupSafe(props.jalan || '-')}</span>
+        </div>
+        <div class="popup-row">
+          <span class="popup-label">Koordinat</span>
+          <span class="popup-value">${popupSafe(props.lat || '-')} , ${popupSafe(props.long || '-')}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (props.Nama_Kec || props.NAMOBJ) {
+    return `
+      <div class="popup-head">
+        <div class="popup-icon warning">
+          <i class="ri-building-2-fill"></i>
+        </div>
+        <div>
+          <h3 class="popup-title">Wilayah Pekanbaru</h3>
+          <p class="popup-subtitle">Informasi batas administrasi kecamatan</p>
+          <span class="popup-badge">
+            <i class="ri-community-line"></i>
+            ${popupSafe(props.Nama_Kec || props.NAMOBJ || '-')}
+          </span>
+        </div>
+      </div>
+
+      <div class="popup-body">
+        <div class="popup-row">
+          <span class="popup-label">Kecamatan</span>
+          <span class="popup-value">${popupSafe(props.Nama_Kec || props.NAMOBJ || '-')}</span>
+        </div>
+        <div class="popup-row">
+          <span class="popup-label">Kabupaten/Kota</span>
+          <span class="popup-value">${popupSafe(props.Nama_Kab || props.WADMKD || 'Pekanbaru')}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="popup-head">
+      <div class="popup-icon success">
+        <i class="ri-map-2-line"></i>
+      </div>
+      <div>
+        <h3 class="popup-title">Info Wilayah</h3>
+        <p class="popup-subtitle">Data administrasi wilayah Provinsi Riau</p>
+        <span class="popup-badge">
+          <i class="ri-earth-line"></i>
+          ${popupSafe(props.KECAMATAN || 'Wilayah Riau')}
+        </span>
+      </div>
+    </div>
+
+    <div class="popup-body">
+      <div class="popup-row">
+        <span class="popup-label">Kecamatan</span>
+        <span class="popup-value">${popupSafe(props.KECAMATAN || '-')}</span>
+      </div>
+      <div class="popup-row">
+        <span class="popup-label">Kabupaten</span>
+        <span class="popup-value">${popupSafe(props.KABUPATEN || '-')}</span>
+      </div>
+      <div class="popup-row">
+        <span class="popup-label">Klasifikasi</span>
+        <span class="popup-value">${popupSafe(props.KLASIFIKAS || '-')}</span>
+      </div>
+    </div>
+  `;
+}
+
+function openPopup(feature, coordinate) {
+  content_element.innerHTML = buildPopupContent(feature);
+  container.classList.add('is-visible');
+  overlay.setPosition(coordinate);
+
+  requestAnimationFrame(() => {
+    if (typeof overlay.panIntoView === 'function') {
+      overlay.panIntoView({
+        margin: getPopupMargin(),
+        animation: {
+          duration: 280
+        }
+      });
+    }
+  });
+}
+
+function closePopup() {
+  overlay.setPosition(undefined);
+  container.classList.remove('is-visible');
+  if (closer) closer.blur();
+}
+
+map.on('singleclick', function (evt) {
+  const feature = getBestFeatureAtPixel(evt.pixel);
+
+  if (!feature) {
+    closePopup();
+    return;
+  }
+
+  const popupCoordinate = getPopupCoordinate(feature, evt.coordinate);
+  openPopup(feature, popupCoordinate);
 });
 
-closer.onclick = function (e) {
+closer.addEventListener('click', function (e) {
   e.preventDefault();
-  overlay.setPosition(undefined); closer.blur(); return false;
-};
+  closePopup();
+});
 
 /* --- 6. UTILITIES (Search & Location) --- */
 const basemapSelect = document.getElementById('basemapSelect');

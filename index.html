@@ -7,13 +7,11 @@
     <title>FloodGuard AI | Sistem Monitoring Banjir Riau</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css">
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
         rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
     <link rel="stylesheet" href="style.css" />
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <style>
 
@@ -52,17 +50,31 @@
                         Riau berdasarkan data historis dan survei lapangan.
                     </p>
 
-                    <div class="btn-group">
-                        <!-- From Uiverse.io by TISEPSE -->
-                        <button class="btn-magnetic" onclick="window.location.href='map.html'">
-  <div class="tombol"><span>Lihat Peta</span></div>
-</button>
+                    <div class="btn-group hero-actions">
+  <a class="btn-magnetic hero-btn hero-btn-primary" href="map.html">
+    <span class="btn-glow"></span>
+    <span class="btn-content">
+      <i class="ri-map-pin-2-fill"></i>
+      <span>
+        <strong>Lihat Peta</strong>
+        <small>Buka peta interaktif</small>
+      </span>
+      <i class="ri-arrow-right-up-line btn-arrow"></i>
+    </span>
+  </a>
 
-<button class="btn-magnetic" onclick="window.location.href='laporan.html'">
-  <div class="tombol"><span>Tentang Data</span></div>
-</button>
-
-                    </div>
+  <a class="btn-magnetic hero-btn hero-btn-secondary" href="laporan.html">
+    <span class="btn-glow"></span>
+    <span class="btn-content">
+      <i class="ri-database-2-fill"></i>
+      <span>
+        <strong>Tentang Data</strong>
+        <small>Lihat detail dataset</small>
+      </span>
+      <i class="ri-arrow-right-up-line btn-arrow"></i>
+    </span>
+  </a>
+</div>
 
                     <div class="stats-grid">
                         <div class="stat-item">
@@ -249,7 +261,7 @@
                 <div class="marquee-group">
                     <div class="tech-card"><i class="ri-map-2-line"></i> OpenLayers</div>
                     <div class="tech-card"><i class="ri-code-s-slash-line"></i> GeoJSON</div>
-                    <div class="tech-card"><i class="ri-bootstrap-line"></i> Bootstrap 5</div>
+                    <div class="tech-card"><i class="ri-tailwind-css-line"></i> Tailwind CSS</div>
                     <div class="tech-card"><i class="ri-javascript-line"></i> GSAP</div>
                     <div class="tech-card"><i class="ri-earth-line"></i> QGIS</div>
                     <div class="tech-card"><i class="ri-server-line"></i> NodeJS</div>
@@ -258,7 +270,7 @@
                 <div class="marquee-group">
                     <div class="tech-card"><i class="ri-map-2-line"></i> OpenLayers</div>
                     <div class="tech-card"><i class="ri-code-s-slash-line"></i> GeoJSON</div>
-                    <div class="tech-card"><i class="ri-bootstrap-line"></i> Bootstrap 5</div>
+                    <div class="tech-card"><i class="ri-tailwind-css-line"></i> Tailwind CSS</div>
                     <div class="tech-card"><i class="ri-javascript-line"></i> GSAP</div>
                     <div class="tech-card"><i class="ri-earth-line"></i> QGIS</div>
                     <div class="tech-card"><i class="ri-server-line"></i> NodeJS</div>
@@ -295,9 +307,9 @@
         </div>
 
         <div class="text-center mt-5">
-            <button class="btn-magnetic">
+            <a class="btn-magnetic text-decoration-none" href="#news-container">
                 <div class="tombol"><span>Lihat Semua Berita</span></div>
-            </button>
+            </a>
         </div>
     </div>
 </section>
@@ -636,8 +648,6 @@
         row.addEventListener('mouseleave', () => timeline.timeScale(1));   // Normal lagi
     });
     </script>
-    <script type="module" src="./main.js"></script>
-
 <script type="module" src="/components/Navbar.js"></script>
 
 </body>

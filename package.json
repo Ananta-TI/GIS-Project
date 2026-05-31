@@ -1,15 +1,20 @@
 {
-  "name": "my-app",
+  "name": "floodguard-ai-gis",
   "version": "1.0.0",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "start": "vite",
+    "start": "vite --host 0.0.0.0",
+    "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "serve": "vite preview"
-  },
-  "devDependencies": {
-    "vite": "^8.0.1"
+    "serve": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "ol": "latest"
+    "ol": "^10.7.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.13",
+    "tailwindcss": "^4.1.13",
+    "vite": "^8.0.14"
   }
 }

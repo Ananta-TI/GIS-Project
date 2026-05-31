@@ -76,3 +76,65 @@ html, body {
   font-family: sans-serif;
 }
 
+.search-container {
+  pointer-events: auto;
+}
+
+.search-container .input-group,
+.search-container input,
+.search-container button {
+  pointer-events: auto;
+}
+.filter-scroll {
+  max-height: 160px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.sidebar-scroll-content {
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+  .search-container {
+    top: 82px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    z-index: 120;
+  }
+
+  .map-sidebar {
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 70vh;
+    border-radius: 18px 18px 0 0;
+    transform: translateY(calc(100% - 54px));
+    transition: transform 0.25s ease;
+    z-index: 150;
+  }
+
+  .map-sidebar.active {
+    transform: translateY(0);
+  }
+
+  .mobile-overlay.active {
+    display: block;
+  }
+
+  .map-utilities {
+    bottom: 90px;
+    right: 14px;
+  }
+
+  .ol-popup {
+    min-width: 260px;
+    max-width: 300px;
+    left: -130px;
+    padding: 18px;
+  }
+}

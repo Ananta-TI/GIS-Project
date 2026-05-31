@@ -1,514 +1,516 @@
-// dashboard.js
-// Hapus import Navbar jika file tersebut belum ada atau menyebabkan error, 
-// tapi biarkan jika strukturnya sudah benar.
-import "./components/Navbar.js";
+import './components/Navbar.js';
 
-// Global Variables
-let banjirData, genanganData, riauData, newsData, pekanData;
+let banjirData = { features: [] };
+let genanganData = { features: [] };
+let riauData = { features: [] };
+let newsData = [];
 let allPointData = [];
 let filteredData = [];
 let victimsChart = null;
 let classificationChart = null;
 let miniMap = null;
+let miniOverlay = null;
+let currentPage = 1;
 
-// Akses OpenLayers dari window object untuk keamanan di dalam module
+const ITEMS_PER_PAGE = 8;
 const ol = window.ol;
 
-document.addEventListener('DOMContentLoaded', async () => {
-    showLoadingSpinner();
+const $ = (id) => document.getElementById(id);
 
-    try {
-        // --- 1. DATA LOADING (Dengan Fallback ke Dummy Data) ---
-        await loadData();
-
-        // --- 2. METRIC CALCULATION ---
-        calculateAndDisplayMetrics();
-
-        // --- 3. POPULATE COMPONENTS ---
-        populateNewsSection();
-        
-        // --- 4. CHARTS ---
-        initCharts();
-
-        // --- 5. DATA TABLE ---
-        initializeDataTable();
-
-        // --- 6. MAP ---
-        initializeMiniMap();
-
-        // --- 7. EVENT LISTENERS ---
-        setupEventListeners();
-
-        showSuccessNotification('Dashboard berhasil dimuat!');
-
-    } catch (error) {
-        console.error('Critical Error:', error);
-        showErrorNotification('Terjadi kesalahan fatal. Cek konsol.');
-    } finally {
-        hideLoadingSpinner();
-    }
-});
-
-// --- CORE FUNCTIONS ---
-
-async function loadData() {
-    try {
-        // Coba fetch file asli
-        const [banjirRes, genanganRes, riauRes, newsRes] = await Promise.all([
-            fetch('data/banjir.json').then(r => r.ok ? r.json() : null),
-            fetch('data/csvjson.json').then(r => r.ok ? r.json() : null),
-            fetch('data/polygon_riau.json').then(r => r.ok ? r.json() : null),
-            fetch('data/news.json').then(r => r.ok ? r.json() : null)
-        ]);
-
-        // Jika fetch gagal (null), gunakan Dummy Data Generator
-        if (!banjirRes || !genanganRes) {
-            console.warn("File JSON tidak ditemukan, menggunakan Dummy Data.");
-            generateDummyData();
-        } else {
-            banjirData = banjirRes;
-            genanganData = genanganRes;
-            riauData = riauRes || { features: [] }; // Fallback kosong
-            newsData = newsRes || [];
-        }
-
-    } catch (e) {
-        console.error("Fetch error, switching to dummy data", e);
-        generateDummyData();
-    }
+function safeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
 }
 
-function generateDummyData() {
-    // Membuat data palsu untuk testing jika file JSON hilang
-    const centerLat = 0.5071;
-    const centerLon = 101.4478;
+function normalizeText(value) {
+  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
 
-    banjirData = { type: "FeatureCollection", features: [] };
-    genanganData = { type: "FeatureCollection", features: [] };
-    
-    // Generate 10 titik banjir dummy
-    for(let i=0; i<10; i++) {
-        banjirData.features.push({
-            type: "Feature",
-            properties: {
-                Nama_Pemetaan: `Lokasi Banjir ${i+1}`,
-                kecamatan: i % 2 === 0 ? "Tampan" : "Marpoyan Damai",
-                Jumlah_Korban: Math.floor(Math.random() * 50) + 10
-            },
-            geometry: {
-                type: "Point",
-                coordinates: [centerLon + (Math.random() * 0.1), centerLat + (Math.random() * 0.1)]
-            }
-        });
+function numberValue(value) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+async function fetchJsonSafe(path, fallback = null) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) {
+      console.warn(`Gagal mengambil ${path}`);
+      return fallback;
     }
+    return await response.json();
+  } catch (error) {
+    console.warn(`Gagal parse ${path}`, error);
+    return fallback;
+  }
+}
 
-    // Generate 5 titik genangan dummy
-    for(let i=0; i<5; i++) {
-        genanganData.features.push({
-            type: "Feature",
-            properties: {
-                jalan: `Jalan Genangan ${i+1}`,
-                kecamatan: "Sukajadi",
-                Jumlah_Korban: 0
-            },
-            geometry: {
-                type: "Point",
-                coordinates: [centerLon - (Math.random() * 0.1), centerLat - (Math.random() * 0.1)]
-            }
-        });
-    }
+async function loadData() {
+  const [banjirRes, genanganRes, riauRes, newsRes] = await Promise.all([
+    fetchJsonSafe('/data/banjir.json', { features: [] }),
+    fetchJsonSafe('/data/csvjson.json', { features: [] }),
+    fetchJsonSafe('/data/polygon_riau.json', { features: [] }),
+    fetchJsonSafe('/data/news.json', [])
+  ]);
 
-    riauData = { features: [
-        { properties: { STATUS_KOT: "Rawan Tinggi" } },
-        { properties: { STATUS_KOT: "Rawan Sedang" } },
-        { properties: { STATUS_KOT: "Rawan Tinggi" } },
-        { properties: { STATUS_KOT: "Aman" } }
-    ]};
-
-    newsData = [
-        { title: "Banjir Surut di Pekanbaru", description: "Air mulai surut setelah 3 hari.", url: "#", publishedAt: new Date().toISOString() },
-        { title: "Waspada Curah Hujan Tinggi", description: "BMKG memperingatkan potensi hujan.", url: "#", publishedAt: new Date().toISOString() }
-    ];
+  banjirData = banjirRes?.features ? banjirRes : { features: [] };
+  genanganData = genanganRes?.features ? genanganRes : { features: [] };
+  riauData = riauRes?.features ? riauRes : { features: [] };
+  newsData = Array.isArray(newsRes) ? newsRes : [];
 }
 
 function calculateAndDisplayMetrics() {
-    allPointData = [...(banjirData?.features || []), ...(genanganData?.features || [])];
-    filteredData = [...allPointData];
+  allPointData = [
+    ...(banjirData.features || []).map((feature) => ({ ...feature, _type: 'Banjir' })),
+    ...(genanganData.features || []).map((feature) => ({ ...feature, _type: 'Genangan' }))
+  ];
+  filteredData = [...allPointData];
 
-    const totalFloodPoints = banjirData?.features?.length || 0;
-    const totalWaterloggingPoints = genanganData?.features?.length || 0;
-    const totalVictims = banjirData?.features?.reduce((sum, f) => sum + (parseInt(f.properties.Jumlah_Korban) || 0), 0);
-    
-    const districts = new Set();
-    allPointData.forEach(f => {
-        if(f.properties.kecamatan) districts.add(f.properties.kecamatan);
-    });
+  const totalFloodPoints = banjirData.features.length;
+  const totalWaterloggingPoints = genanganData.features.length;
+  const totalVictims = banjirData.features.reduce((sum, feature) => {
+    return sum + numberValue(feature.properties?.Jumlah_Korban);
+  }, 0);
 
-    updateMetricCard('totalFloodPoints', totalFloodPoints);
-    updateMetricCard('totalWaterloggingPoints', totalWaterloggingPoints);
-    updateMetricCard('totalVictims', totalVictims);
-    updateMetricCard('affectedDistricts', districts.size);
+  const districts = new Set();
+  genanganData.features.forEach((feature) => {
+    const district = feature.properties?.kecamatan;
+    if (district) districts.add(normalizeText(district));
+  });
+  banjirData.features.forEach((feature) => {
+    const district = feature.properties?.kecamatan || feature.properties?.KECAMATAN;
+    if (district) districts.add(normalizeText(district));
+  });
+
+  animateMetric('totalFloodPoints', totalFloodPoints);
+  animateMetric('totalWaterloggingPoints', totalWaterloggingPoints);
+  animateMetric('totalVictims', totalVictims);
+  animateMetric('affectedDistricts', districts.size);
 }
 
 function initCharts() {
-    // --- Bar Chart ---
-    const victimsByLocation = {};
-    banjirData.features.forEach(f => {
-        const loc = f.properties.Nama_Pemetaan || "Unknown";
-        victimsByLocation[loc] = (victimsByLocation[loc] || 0) + (parseInt(f.properties.Jumlah_Korban) || 0);
-    });
+  if (!window.Chart) {
+    showErrorNotification('Chart.js gagal dimuat. Grafik tidak bisa ditampilkan.');
+    return;
+  }
 
-    const vCtx = document.getElementById('victimsChart');
-    if (vCtx) {
-        // Destroy existing chart if exists using Chart.js v3+ method
-        const existingChart = Chart.getChart(vCtx);
-        if (existingChart) existingChart.destroy();
+  renderVictimsChart();
+  renderClassificationChart();
+}
 
-        victimsChart = new Chart(vCtx, {
-            type: 'bar',
-            data: {
-                labels: Object.keys(victimsByLocation),
-                datasets: [{
-                    label: 'Jumlah Korban',
-                    data: Object.values(victimsByLocation),
-                    backgroundColor: 'rgba(54, 162, 235, 0.6)',
-                    borderColor: 'rgba(54, 162, 235, 1)',
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    y: { beginAtZero: true, grid: { color: '#444' } },
-                    x: { grid: { color: '#444' } }
-                },
-                plugins: { legend: { labels: { color: 'white' } } }
-            }
-        });
+function renderVictimsChart() {
+  const ctx = $('victimsChart');
+  if (!ctx) return;
+
+  const victimsByLocation = {};
+  banjirData.features.forEach((feature) => {
+    const location = feature.properties?.Nama_Pemetaan || 'Tidak diketahui';
+    victimsByLocation[location] = (victimsByLocation[location] || 0) + numberValue(feature.properties?.Jumlah_Korban);
+  });
+
+  const sorted = Object.entries(victimsByLocation)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  if (victimsChart) victimsChart.destroy();
+  const existingChart = window.Chart.getChart(ctx);
+  if (existingChart) existingChart.destroy();
+
+  victimsChart = new window.Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(([label]) => label),
+      datasets: [{
+        label: 'Jumlah Korban',
+        data: sorted.map(([, value]) => value),
+        backgroundColor: 'rgba(56, 189, 248, 0.65)',
+        borderColor: 'rgba(56, 189, 248, 1)',
+        borderWidth: 1,
+        borderRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          beginAtZero: true,
+          grid: { color: 'rgba(255,255,255,0.08)' },
+          ticks: { color: '#94a3b8' }
+        },
+        x: {
+          grid: { display: false },
+          ticks: { color: '#94a3b8', maxRotation: 45, minRotation: 0 }
+        }
+      },
+      plugins: {
+        legend: { labels: { color: '#f8fafc' } },
+        tooltip: { mode: 'index', intersect: false }
+      }
     }
+  });
+}
 
-    // --- Doughnut Chart ---
-    const classCount = {};
-    riauData.features.forEach(f => {
-        const status = f.properties.STATUS_KOT || "Tidak Terklasifikasi";
-        classCount[status] = (classCount[status] || 0) + 1;
-    });
+function renderClassificationChart() {
+  const ctx = $('classificationChart');
+  if (!ctx) return;
 
-    const cCtx = document.getElementById('classificationChart');
-    if (cCtx) {
-        const existingPie = Chart.getChart(cCtx);
-        if (existingPie) existingPie.destroy();
+  const classCount = {};
+  riauData.features.forEach((feature) => {
+    const status = feature.properties?.KLASIFIKAS || feature.properties?.STATUS_KOT || 'Tidak Terklasifikasi';
+    classCount[status] = (classCount[status] || 0) + 1;
+  });
 
-        classificationChart = new Chart(cCtx, {
-            type: 'doughnut',
-            data: {
-                labels: Object.keys(classCount),
-                datasets: [{
-                    data: Object.values(classCount),
-                    backgroundColor: ['#ff6384', '#36a2eb', '#ffce56', '#4bc0c0'],
-                    borderColor: '#212529'
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom', labels: { color: 'white' } } }
-            }
-        });
+  const labels = Object.keys(classCount);
+  const data = Object.values(classCount);
+
+  if (classificationChart) classificationChart.destroy();
+  const existingChart = window.Chart.getChart(ctx);
+  if (existingChart) existingChart.destroy();
+
+  classificationChart = new window.Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: ['#38bdf8', '#818cf8', '#f59e0b', '#22c55e', '#ef4444', '#14b8a6'],
+        borderColor: '#0f172a',
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#f8fafc', boxWidth: 14 } }
+      }
     }
+  });
 }
 
 function initializeMiniMap() {
-    // CHECK PENTING: Pastikan OpenLayers dimuat
-    if (!ol) {
-        showErrorNotification("Library Peta (OpenLayers) gagal dimuat.");
-        return;
+  const mapTarget = $('miniMap');
+  if (!mapTarget) return;
+
+  if (!ol) {
+    mapTarget.innerHTML = '<div class="p-4 text-danger">OpenLayers gagal dimuat.</div>';
+    return;
+  }
+
+  mapTarget.innerHTML = '';
+
+  if (miniMap) {
+    miniMap.setTarget(null);
+    miniMap = null;
+  }
+
+  const geoOptions = { featureProjection: 'EPSG:3857' };
+  const banjirSource = new ol.source.Vector({
+    features: new ol.format.GeoJSON().readFeatures(banjirData, geoOptions)
+  });
+  const genanganSource = new ol.source.Vector({
+    features: new ol.format.GeoJSON().readFeatures(genanganData, geoOptions)
+  });
+
+  const banjirStyle = new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: 7,
+      fill: new ol.style.Fill({ color: '#ef4444' }),
+      stroke: new ol.style.Stroke({ color: '#ffffff', width: 2 })
+    })
+  });
+
+  const genanganStyle = new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: 5,
+      fill: new ol.style.Fill({ color: '#38bdf8' }),
+      stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 })
+    })
+  });
+
+  miniMap = new ol.Map({
+    target: mapTarget,
+    layers: [
+      new ol.layer.Tile({ source: new ol.source.OSM() }),
+      new ol.layer.Vector({ source: banjirSource, style: banjirStyle }),
+      new ol.layer.Vector({ source: genanganSource, style: genanganStyle })
+    ],
+    view: new ol.View({
+      center: ol.proj.fromLonLat([101.4478, 0.5071]),
+      zoom: 12
+    })
+  });
+
+  const popup = document.createElement('div');
+  popup.className = 'ol-popup dashboard-popup';
+  popup.innerHTML = '<a href="#" class="ol-popup-closer"></a><div class="dashboard-popup-content"></div>';
+  mapTarget.appendChild(popup);
+
+  const popupContent = popup.querySelector('.dashboard-popup-content');
+  const popupCloser = popup.querySelector('.ol-popup-closer');
+
+  miniOverlay = new ol.Overlay({
+    element: popup,
+    autoPan: { animation: { duration: 250 } },
+    positioning: 'bottom-center',
+    offset: [0, -10]
+  });
+  miniMap.addOverlay(miniOverlay);
+
+  popupCloser.addEventListener('click', (event) => {
+    event.preventDefault();
+    miniOverlay.setPosition(undefined);
+  });
+
+  miniMap.on('singleclick', (evt) => {
+    const feature = miniMap.forEachFeatureAtPixel(evt.pixel, (feat) => feat, { hitTolerance: 8 });
+
+    if (!feature) {
+      miniOverlay.setPosition(undefined);
+      return;
     }
 
-    // Hapus konten map lama jika ada (untuk refresh)
-    const mapTarget = document.getElementById('miniMap');
-    mapTarget.innerHTML = '';
+    const props = feature.getProperties();
+    const status = props.Nama_Pemetaan ? 'Banjir' : 'Genangan';
+    const name = props.Nama_Pemetaan || props.jalan || 'Tanpa Nama';
+    const district = props.kecamatan || props.KECAMATAN || '-';
+    const victims = numberValue(props.Jumlah_Korban);
 
-    // Sumber Data Banjir
-    const banjirSource = new ol.source.Vector({
-        features: new ol.format.GeoJSON().readFeatures(banjirData, {
-            featureProjection: 'EPSG:3857'
-        })
-    });
-
-    // Sumber Data Genangan
-    const genanganSource = new ol.source.Vector({
-        features: new ol.format.GeoJSON().readFeatures(genanganData, {
-            featureProjection: 'EPSG:3857'
-        })
-    });
-
-    // Style Banjir (Merah)
-    const banjirStyle = new ol.style.Style({
-        image: new ol.style.Circle({
-            radius: 7,
-            fill: new ol.style.Fill({ color: 'red' }),
-            stroke: new ol.style.Stroke({ color: 'white', width: 2 })
-        })
-    });
-
-    // Style Genangan (Biru)
-    const genanganStyle = new ol.style.Style({
-        image: new ol.style.Circle({
-            radius: 5,
-            fill: new ol.style.Fill({ color: 'blue' }),
-            stroke: new ol.style.Stroke({ color: 'white', width: 1 })
-        })
-    });
-
-    // Inisialisasi Peta
-    miniMap = new ol.Map({
-        target: 'miniMap',
-        layers: [
-            new ol.layer.Tile({
-                source: new ol.source.OSM()
-            }),
-            new ol.layer.Vector({
-                source: banjirSource,
-                style: banjirStyle
-            }),
-            new ol.layer.Vector({
-                source: genanganSource,
-                style: genanganStyle
-            })
-        ],
-        view: new ol.View({
-            center: ol.proj.fromLonLat([101.4478, 0.5071]), // Koordinat Pekanbaru
-            zoom: 12
-        })
-    });
-
-    // --- POPUP LOGIC ---
-    const container = document.createElement('div');
-    container.className = 'ol-popup';
-    container.id = 'popup';
-    document.body.appendChild(container); // Append ke body agar tidak tertutup overflow map
-
-    const content = document.createElement('div');
-    container.appendChild(content);
-
-    const closer = document.createElement('a');
-    closer.className = 'ol-popup-closer';
-    closer.href = '#';
-    container.appendChild(closer);
-
-    const overlay = new ol.Overlay({
-        element: container,
-        autoPan: {
-            animation: {
-                duration: 250,
-            },
-        },
-    });
-    miniMap.addOverlay(overlay);
-
-    closer.onclick = function () {
-        overlay.setPosition(undefined);
-        closer.blur();
-        return false;
-    };
-
-    miniMap.on('singleclick', function (evt) {
-        const feature = miniMap.forEachFeatureAtPixel(evt.pixel, function (feat) {
-            return feat;
-        });
-
-        if (feature) {
-            const props = feature.getProperties();
-            const coordinate = evt.coordinate;
-            
-            const nama = props.Nama_Pemetaan || props.jalan || 'Tanpa Nama';
-            const kec = props.kecamatan || '-';
-            const korban = props.Jumlah_Korban || 0;
-            const status = props.Nama_Pemetaan ? 'Banjir' : 'Genangan';
-
-            content.innerHTML = `
-                <h6 class="mb-1 fw-bold text-dark">${status}</h6>
-                <hr class="my-1">
-                <p class="mb-0 small text-dark"><strong>Lokasi:</strong> ${nama}</p>
-                <p class="mb-0 small text-dark"><strong>Kecamatan:</strong> ${kec}</p>
-                <p class="mb-0 small text-dark"><strong>Korban:</strong> ${korban} Jiwa</p>
-            `;
-            overlay.setPosition(coordinate);
-        } else {
-            overlay.setPosition(undefined);
-        }
-    });
+    popupContent.innerHTML = `
+      <h6 class="mb-1 fw-bold text-dark">${safeHtml(status)}</h6>
+      <hr class="my-1">
+      <p class="mb-0 small text-dark"><strong>Lokasi:</strong> ${safeHtml(name)}</p>
+      <p class="mb-0 small text-dark"><strong>Kecamatan:</strong> ${safeHtml(district)}</p>
+      <p class="mb-0 small text-dark"><strong>Korban:</strong> ${safeHtml(victims)} Jiwa</p>
+    `;
+    miniOverlay.setPosition(evt.coordinate);
+  });
 }
 
 function initializeDataTable() {
-    const tableBody = document.getElementById('dataTableBody');
-    const pagination = document.querySelector('.pagination');
-    const itemsPerPage = 5;
-    let currentPage = 1;
-
-    // Search Logic
-    document.getElementById('tableSearch').addEventListener('input', (e) => {
-        const term = e.target.value.toLowerCase();
-        filteredData = allPointData.filter(item => {
-            const props = item.properties;
-            const txt = (props.Nama_Pemetaan || props.jalan || '') + ' ' + (props.kecamatan || '');
-            return txt.toLowerCase().includes(term);
-        });
-        currentPage = 1;
-        renderTable();
+  const tableSearch = $('tableSearch');
+  if (tableSearch) {
+    tableSearch.addEventListener('input', (event) => {
+      const term = normalizeText(event.target.value);
+      filteredData = allPointData.filter((item) => {
+        const props = item.properties || {};
+        const text = normalizeText([
+          item._type,
+          props.Nama_Pemetaan,
+          props.jalan,
+          props.kecamatan,
+          props.KECAMATAN
+        ].filter(Boolean).join(' '));
+        return text.includes(term);
+      });
+      currentPage = 1;
+      renderTable();
     });
+  }
 
-    function renderTable() {
-        tableBody.innerHTML = '';
-        const start = (currentPage - 1) * itemsPerPage;
-        const end = start + itemsPerPage;
-        const pageData = filteredData.slice(start, end);
+  renderTable();
+}
 
-        if (pageData.length === 0) {
-            tableBody.innerHTML = '<tr><td colspan="5" class="text-center">Tidak ada data ditemukan</td></tr>';
-            return;
-        }
+function renderTable() {
+  const tableBody = $('dataTableBody');
+  const pagination = document.querySelector('.pagination');
+  if (!tableBody || !pagination) return;
 
-        pageData.forEach((item) => {
-            const props = item.properties;
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td><span class="badge ${props.Nama_Pemetaan ? 'bg-danger' : 'bg-info'}">${props.Nama_Pemetaan ? 'Banjir' : 'Genangan'}</span></td>
-                <td>${props.Nama_Pemetaan || props.jalan || '-'}</td>
-                <td>${props.kecamatan || '-'}</td>
-                <td>${props.Jumlah_Korban || 0}</td>
-                <td>
-                    <button class="btn btn-sm btn-outline-light view-map-btn">
-                        <i class="ri-map-pin-line"></i>
-                    </button>
-                </td>
-            `;
-            
-            // Event listener untuk tombol view map di dalam row
-            const btn = tr.querySelector('.view-map-btn');
-            btn.addEventListener('click', () => {
-                if(miniMap && item.geometry && item.geometry.coordinates) {
-                   const coords = ol.proj.fromLonLat(item.geometry.coordinates);
-                   miniMap.getView().animate({ center: coords, zoom: 15 });
-                   // Scroll ke map
-                   document.getElementById('miniMap').scrollIntoView({behavior: 'smooth'});
-                }
-            });
+  tableBody.innerHTML = '';
+  pagination.innerHTML = '';
 
-            tableBody.appendChild(tr);
-        });
-        
-        renderPagination();
-    }
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / ITEMS_PER_PAGE));
+  if (currentPage > totalPages) currentPage = totalPages;
 
-    function renderPagination() {
-        pagination.innerHTML = '';
-        const totalPages = Math.ceil(filteredData.length / itemsPerPage);
-        
-        // Prev
-        const prevLi = document.createElement('li');
-        prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
-        prevLi.innerHTML = `<a class="page-link bg-dark border-secondary text-light" href="#">Prev</a>`;
-        prevLi.onclick = (e) => { e.preventDefault(); if(currentPage > 1) { currentPage--; renderTable(); }};
-        pagination.appendChild(prevLi);
+  const start = (currentPage - 1) * ITEMS_PER_PAGE;
+  const pageData = filteredData.slice(start, start + ITEMS_PER_PAGE);
 
-        // Next
-        const nextLi = document.createElement('li');
-        nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
-        nextLi.innerHTML = `<a class="page-link bg-dark border-secondary text-light" href="#">Next</a>`;
-        nextLi.onclick = (e) => { e.preventDefault(); if(currentPage < totalPages) { currentPage++; renderTable(); }};
-        pagination.appendChild(nextLi);
-    }
+  if (pageData.length === 0) {
+    tableBody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Tidak ada data ditemukan.</td></tr>';
+    return;
+  }
 
-    renderTable();
+  pageData.forEach((item) => {
+    const props = item.properties || {};
+    const type = item._type || (props.Nama_Pemetaan ? 'Banjir' : 'Genangan');
+    const name = props.Nama_Pemetaan || props.jalan || '-';
+    const district = props.kecamatan || props.KECAMATAN || '-';
+    const victims = numberValue(props.Jumlah_Korban);
+
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td class="px-4"><span class="badge ${type === 'Banjir' ? 'bg-danger' : 'bg-info'}">${safeHtml(type)}</span></td>
+      <td class="px-4">${safeHtml(name)}</td>
+      <td class="px-4">${safeHtml(district)}</td>
+      <td class="px-4">${safeHtml(victims)}</td>
+      <td class="px-4 text-end">
+        <button class="btn btn-sm btn-outline-light view-map-btn" type="button" title="Lihat di peta">
+          <i class="ri-map-pin-line"></i>
+        </button>
+      </td>
+    `;
+
+    row.querySelector('.view-map-btn').addEventListener('click', () => focusMiniMap(item));
+    tableBody.appendChild(row);
+  });
+
+  renderPagination(totalPages);
+}
+
+function renderPagination(totalPages) {
+  const pagination = document.querySelector('.pagination');
+  if (!pagination) return;
+
+  function createButton(label, page, disabled = false, active = false) {
+    const li = document.createElement('li');
+    li.className = `page-item ${disabled ? 'disabled' : ''} ${active ? 'active' : ''}`;
+    li.innerHTML = `<a class="page-link bg-dark border-secondary text-light" href="#">${label}</a>`;
+    li.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (disabled || page === currentPage) return;
+      currentPage = page;
+      renderTable();
+    });
+    return li;
+  }
+
+  pagination.appendChild(createButton('Prev', Math.max(1, currentPage - 1), currentPage === 1));
+
+  const start = Math.max(1, currentPage - 2);
+  const end = Math.min(totalPages, start + 4);
+  for (let page = start; page <= end; page++) {
+    pagination.appendChild(createButton(String(page), page, false, page === currentPage));
+  }
+
+  pagination.appendChild(createButton('Next', Math.min(totalPages, currentPage + 1), currentPage === totalPages));
+}
+
+function focusMiniMap(item) {
+  if (!miniMap || !ol || !item.geometry?.coordinates) return;
+
+  const coords = ol.proj.fromLonLat(item.geometry.coordinates);
+  miniMap.getView().animate({ center: coords, zoom: 15, duration: 700 });
+  $('miniMap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function populateNewsSection() {
-    const container = document.getElementById('newsContainer');
-    container.innerHTML = '';
-    
-    // Tampilkan maksimal 4 berita
-    const items = newsData.slice(0, 4);
-    
-    if (items.length === 0) {
-        container.innerHTML = '<p class="text-muted p-3">Belum ada berita terkini.</p>';
-        return;
-    }
+  const container = $('newsContainer');
+  if (!container) return;
 
-    items.forEach(news => {
-        const col = document.createElement('div');
-        col.className = 'col-md-6 mb-3';
-        col.innerHTML = `
-            <div class="p-3 border border-secondary rounded bg-dark-subtle">
-                <h6 class="fw-bold text-light mb-1">${news.title}</h6>
-                <small class="text-muted d-block mb-2">${new Date(news.publishedAt).toLocaleDateString()}</small>
-                <p class="small text-secondary mb-2 text-truncate">${news.description}</p>
-                <a href="${news.url}" class="btn btn-sm btn-link p-0">Baca selengkapnya &rarr;</a>
-            </div>
-        `;
-        container.appendChild(col);
-    });
+  const items = newsData.slice(0, 4);
+  container.innerHTML = '';
+
+  if (items.length === 0) {
+    container.innerHTML = '<p class="text-muted p-3">Belum ada berita terkini.</p>';
+    return;
+  }
+
+  items.forEach((news) => {
+    const title = news.title || 'Tanpa Judul';
+    const date = news.publishedAt || news.date || null;
+    const description = news.description || news.excerpt || 'Tidak ada deskripsi.';
+    const url = news.url || '#';
+    const formattedDate = date
+      ? new Date(date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+      : '-';
+
+    const card = document.createElement('div');
+    card.className = 'news-mini-card mb-3';
+    card.innerHTML = `
+      <div class="p-3 border border-secondary rounded bg-dark-subtle h-100">
+        <h6 class="fw-bold text-light mb-1">${safeHtml(title)}</h6>
+        <small class="text-muted d-block mb-2">${safeHtml(formattedDate)}</small>
+        <p class="small text-secondary mb-2">${safeHtml(description)}</p>
+        <a href="${safeHtml(url)}" class="btn btn-sm btn-link p-0">Baca selengkapnya &rarr;</a>
+      </div>
+    `;
+    container.appendChild(card);
+  });
 }
 
-// --- UTILITIES ---
-
 function setupEventListeners() {
-    document.getElementById('refreshBtn').addEventListener('click', () => {
-        location.reload();
-    });
-    
-    document.getElementById('exportBtn').addEventListener('click', () => {
-        const dataStr = JSON.stringify(allPointData, null, 2);
-        const blob = new Blob([dataStr], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = "floodguard_data_export.json";
-        a.click();
-        showSuccessNotification("Data berhasil diekspor!");
-    });
+  $('refreshBtn')?.addEventListener('click', () => location.reload());
+  $('exportBtn')?.addEventListener('click', exportData);
+}
+
+function exportData() {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    total: allPointData.length,
+    data: allPointData
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'floodguard-data-export.json';
+  link.click();
+  URL.revokeObjectURL(url);
+  showSuccessNotification('Data berhasil diekspor. Akhirnya ada yang keluar dari sistem selain error.');
 }
 
 function showLoadingSpinner() {
-    // Implementasi spinner sederhana jika belum ada di HTML
-    let spinner = document.getElementById('loadingSpinner');
-    if (!spinner) {
-        spinner = document.createElement('div');
-        spinner.id = 'loadingSpinner';
-        spinner.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9999;display:flex;justify-content:center;align-items:center;color:white;';
-        spinner.innerHTML = '<div class="spinner-border text-primary" role="status"></div>';
-        document.body.appendChild(spinner);
-    }
+  let spinner = $('loadingSpinner');
+  if (!spinner) {
+    spinner = document.createElement('div');
+    spinner.id = 'loadingSpinner';
+    spinner.className = 'loading-overlay';
+    spinner.innerHTML = '<div class="spinner-border text-primary" role="status"></div><p class="mt-3 mb-0">Memuat dashboard...</p>';
+    document.body.appendChild(spinner);
+  }
 }
 
 function hideLoadingSpinner() {
-    const spinner = document.getElementById('loadingSpinner');
-    if (spinner) spinner.remove();
+  $('loadingSpinner')?.remove();
 }
 
-function updateMetricCard(id, targetValue) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    
-    let current = 0;
-    const increment = Math.ceil(targetValue / 20); // Animasi sederhana
-    const timer = setInterval(() => {
-        current += increment;
-        if (current >= targetValue) {
-            current = targetValue;
-            clearInterval(timer);
-        }
-        el.innerText = current;
-    }, 30);
+function animateMetric(id, targetValue) {
+  const element = $(id);
+  if (!element) return;
+
+  const target = numberValue(targetValue);
+  const duration = 700;
+  const startTime = performance.now();
+
+  function tick(now) {
+    const progress = Math.min((now - startTime) / duration, 1);
+    element.textContent = Math.floor(progress * target).toLocaleString('id-ID');
+    if (progress < 1) requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
 }
 
-function showSuccessNotification(msg) {
-    // Bisa diganti dengan Toast Bootstrap atau alert sederhana
-    console.log("Success:", msg);
+function showSuccessNotification(message) {
+  console.log('Success:', message);
 }
 
-function showErrorNotification(msg) {
-    alert(msg);
+function showErrorNotification(message) {
+  console.error(message);
 }
+
+document.addEventListener('DOMContentLoaded', async () => {
+  showLoadingSpinner();
+
+  try {
+    await loadData();
+    calculateAndDisplayMetrics();
+    populateNewsSection();
+    initCharts();
+    initializeDataTable();
+    initializeMiniMap();
+    setupEventListeners();
+    showSuccessNotification('Dashboard berhasil dimuat. Hidup sedikit lebih tertata.');
+  } catch (error) {
+    console.error('Critical Error:', error);
+    showErrorNotification('Terjadi kesalahan saat memuat dashboard. Cek console untuk detail.');
+  } finally {
+    hideLoadingSpinner();
+  }
+});
